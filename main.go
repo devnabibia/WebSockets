@@ -81,6 +81,7 @@ func (h *hub) sendToAll(payload []byte) {
 			go func(slow *client) {
 				select {
 				case h.unregister <- slow:
+				case <-h.done:
 				case <-time.After(time.Second):
 					_ = slow.conn.Close()
 				}
@@ -194,6 +195,7 @@ func (c *client) readPump() {
 	defer func() {
 		select {
 		case c.hub.unregister <- c:
+		case <-c.hub.done:
 		case <-time.After(time.Second):
 			_ = c.conn.Close()
 		}
