@@ -1,6 +1,4 @@
-var upgrader = websocket.Upgrader{
-    CheckOrigin: func(r *http.Request) bool {
-       origin := r.Header.Get("Origin")
-       return origin == "<http://yourdomain.com>"
-    },
-}
+package main
+
+// Legacy implementation consolidated into main.go.
+// This file remains to preserve the original learning-topic filename.

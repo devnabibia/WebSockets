@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Realtime Chat · WebSockets</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Realtime Chat home"><span class="brand-mark">W</span><span>Realtime<span class="muted">Chat</span></span></a>
+      <span class="connection"><i id="statusDot" class="dot"></i><span id="statusText">Connecting…</span></span>
+    </header>
+    <section class="panel" aria-labelledby="heading">
+      <div class="panel-heading">
+        <div><p class="eyebrow">LIVE ROOM</p><h1 id="heading">A simple space to connect.</h1><p class="subheading">Messages are delivered in real time to everyone connected.</p></div>
+        <div class="live-pill"><span></span> REALTIME</div>
+      </div>
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions">
+        <div class="empty" id="emptyState"><div class="empty-icon">↗</div><strong>No messages yet</strong><span>Send the first message to start the conversation.</span></div>
+      </div>
+      <form id="messageForm" class="composer">
+        <label class="sr-only" for="messageInput">Your message</label>
+        <input id="messageInput" maxlength="4096" autocomplete="off" placeholder="Write a message…" required>
+        <button id="sendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button>
+      </form>
+      <p class="hint">Press Enter to send · Keep it kind and respectful</p>
+    </section>
+    <footer>Built with Go, Gorilla WebSocket and a lightweight web client.</footer>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
