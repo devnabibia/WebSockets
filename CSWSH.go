@@ -1,2 +1,4 @@
-// Origin validation for Cross-Site WebSocket Hijacking protection now lives in main.go.
-// Same-origin requests are allowed; cross-origin requests require ALLOWED_ORIGINS.
+package main
+
+// Legacy implementation consolidated into main.go.
+// This file remains to preserve the original learning-topic filename.
