@@ -1,6 +1,2 @@
-var upgrader = websocket.Upgrader{
-    CheckOrigin: func(r *http.Request) bool {
-       origin := r.Header.Get("Origin")
-       return origin == "<http://yourdomain.com>"
-    },
-}
+// Origin validation for Cross-Site WebSocket Hijacking protection now lives in main.go.
+// Same-origin requests are allowed; cross-origin requests require ALLOWED_ORIGINS.
