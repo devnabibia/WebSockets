@@ -54,6 +54,7 @@ type hub struct {
 	register   chan *client
 	unregister chan *client
 	broadcast  chan event
+	done       chan struct{}
 	history    []event
 	nextID     atomic.Uint64
 }
@@ -64,6 +65,7 @@ func newHub() *hub {
 		register:   make(chan *client),
 		unregister: make(chan *client),
 		broadcast:  make(chan event, 256),
+		done:       make(chan struct{}),
 		history:    make([]event, 0, maxHistory),
 	}
 }
@@ -96,6 +98,7 @@ func (h *hub) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			close(h.done)
 			h.mu.Lock()
 			for c := range h.clients {
 				delete(h.clients, c)
@@ -281,6 +284,9 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case h.register <- c:
+	case <-h.done:
+		_ = conn.Close()
+		return
 	case <-r.Context().Done():
 		_ = conn.Close()
 		return
