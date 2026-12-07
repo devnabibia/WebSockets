@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"log"
+		"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,7 +23,7 @@ const (
 	pongWait           = 60 * time.Second
 	pingPeriod         = (pongWait * 9) / 10
 	maxMessageSize     = 4 * 1024
-	sendBufferSize     = 32
+	sendBufferSize     = 64
 	maxHistory         = 50
 	maxMessagesPerWindow = 8
 	messageWindow      = 5 * time.Second
@@ -335,6 +334,6 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Printf("graceful shutdown failed: %v", fmt.Errorf("HTTP shutdown: %w", err))
+		log.Printf("graceful shutdown failed: %v", err)
 	}
 }
