@@ -2,31 +2,51 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 )
 
 const (
-	writeWait      = 10 * time.Second
-	pongWait       = 60 * time.Second
-	pingPeriod     = (pongWait * 9) / 10
-	maxMessageSize = 4 * 1024
-	sendBufferSize = 32
+	writeWait          = 10 * time.Second
+	pongWait           = 60 * time.Second
+	pingPeriod         = (pongWait * 9) / 10
+	maxMessageSize     = 4 * 1024
+	sendBufferSize     = 32
+	maxHistory         = 50
+	maxMessagesPerWindow = 8
+	messageWindow      = 5 * time.Second
 )
+
+type event struct {
+	Type      string    `json:"type"`
+	ID        uint64    `json:"id,omitempty"`
+	ClientID  uint64    `json:"clientId,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Text      string    `json:"text,omitempty"`
+	Timestamp time.Time `json:"timestamp,omitempty"`
+	Online    int       `json:"online,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
 
 type client struct {
 	hub  *hub
 	conn *websocket.Conn
 	send chan []byte
+	id   uint64
+	name string
 }
 
 type hub struct {
@@ -34,7 +54,9 @@ type hub struct {
 	clients    map[*client]struct{}
 	register   chan *client
 	unregister chan *client
-	broadcast  chan []byte
+	broadcast  chan event
+	history    []event
+	nextID     atomic.Uint64
 }
 
 func newHub() *hub {
@@ -42,8 +64,33 @@ func newHub() *hub {
 		clients:    make(map[*client]struct{}),
 		register:   make(chan *client),
 		unregister: make(chan *client),
-		broadcast:  make(chan []byte, 256),
+		broadcast:  make(chan event, 256),
+		history:    make([]event, 0, maxHistory),
 	}
+}
+
+func (h *hub) sendToAll(payload []byte) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for c := range h.clients {
+		select {
+		case c.send <- payload:
+		default:
+			// Never let a slow consumer block the broadcast loop.
+			go func(slow *client) {
+				select {
+				case h.unregister <- slow:
+				case <-time.After(time.Second):
+					_ = slow.conn.Close()
+				}
+			}(c)
+		}
+	}
+}
+
+func (h *hub) broadcastPresence() {
+	payload, _ := json.Marshal(event{Type: "presence", Online: len(h.clients)})
+	h.sendToAll(payload)
 }
 
 func (h *hub) run(ctx context.Context) {
@@ -52,33 +99,54 @@ func (h *hub) run(ctx context.Context) {
 		case <-ctx.Done():
 			h.mu.Lock()
 			for c := range h.clients {
-				close(c.send)
 				delete(h.clients, c)
+				close(c.send)
+				_ = c.conn.Close()
 			}
 			h.mu.Unlock()
 			return
 		case c := <-h.register:
 			h.mu.Lock()
 			h.clients[c] = struct{}{}
+			history := append([]event(nil), h.history...)
+			online := len(h.clients)
 			h.mu.Unlock()
+			for _, item := range history {
+				payload, _ := json.Marshal(item)
+				select {
+				case c.send <- payload:
+				default:
+					break
+				}
+			}
+			welcome, _ := json.Marshal(event{Type: "welcome", ClientID: c.id, Online: online})
+			select {
+			case c.send <- welcome:
+			default:
+			}
+			h.broadcastPresence()
 		case c := <-h.unregister:
 			h.mu.Lock()
-			if _, ok := h.clients[c]; ok {
+			_, exists := h.clients[c]
+			if exists {
 				delete(h.clients, c)
 				close(c.send)
 			}
 			h.mu.Unlock()
-		case message := <-h.broadcast:
-			h.mu.RLock()
-			for c := range h.clients {
-				select {
-				case c.send <- message:
-				default:
-					// A slow client must not block every other connection.
-					go func(slow *client) { h.unregister <- slow }(c)
-				}
+			if exists {
+				h.broadcastPresence()
 			}
-			h.mu.RUnlock()
+		case item := <-h.broadcast:
+			h.mu.Lock()
+			h.history = append(h.history, item)
+			if len(h.history) > maxHistory {
+				h.history = append([]event(nil), h.history[len(h.history)-maxHistory:]...)
+			}
+			h.mu.Unlock()
+			payload, err := json.Marshal(item)
+			if err == nil {
+				h.sendToAll(payload)
+			}
 		}
 	}
 }
@@ -86,13 +154,11 @@ func (h *hub) run(ctx context.Context) {
 func allowedOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
-		return true // non-browser clients commonly omit Origin
+		return true // Non-browser clients commonly omit Origin.
 	}
-	// Same-origin browser connections are safe by default.
 	if strings.EqualFold(origin, "http://"+r.Host) || strings.EqualFold(origin, "https://"+r.Host) {
 		return true
 	}
-	// Cross-origin deployments must explicitly list trusted origins.
 	for _, allowed := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
 		if strings.EqualFold(strings.TrimSpace(allowed), origin) {
 			return true
@@ -107,28 +173,72 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin:     allowedOrigin,
 }
 
+func cleanName(value string) string {
+	value = strings.Join(strings.Fields(value), " ")
+	value = strings.TrimSpace(value)
+	if len(value) > 24 {
+		value = value[:24]
+		for !utf8.ValidString(value) {
+			value = value[:len(value)-1]
+		}
+	}
+	if value == "" {
+		return "Guest"
+	}
+	return value
+}
+
 func (c *client) readPump() {
 	defer func() {
-		c.hub.unregister <- c
+		select {
+		case c.hub.unregister <- c:
+		case <-time.After(time.Second):
+			_ = c.conn.Close()
+		}
 		_ = c.conn.Close()
 	}()
+
 	c.conn.SetReadLimit(maxMessageSize)
 	_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		return c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	})
+
+	windowStart := time.Now()
+	messageCount := 0
 	for {
-		messageType, message, err := c.conn.ReadMessage()
+		messageType, raw, err := c.conn.ReadMessage()
 		if err != nil {
-			break
+			return
 		}
-		if messageType != websocket.TextMessage || len(strings.TrimSpace(string(message))) == 0 {
+		if messageType != websocket.TextMessage {
 			continue
 		}
+		text := strings.TrimSpace(string(raw))
+		if text == "" {
+			continue
+		}
+		if !utf8.ValidString(text) {
+			continue
+		}
+		if len(text) > maxMessageSize {
+			continue
+		}
+		now := time.Now()
+		if now.Sub(windowStart) >= messageWindow {
+			windowStart = now
+			messageCount = 0
+		}
+		messageCount++
+		if messageCount > maxMessagesPerWindow {
+			return
+		}
 		select {
-		case c.hub.broadcast <- message:
+		case c.hub.broadcast <- event{
+			Type: "message", ID: c.hub.nextID.Add(1), ClientID: c.id,
+			Name: c.name, Text: text, Timestamp: now.UTC(),
+		}:
 		default:
-			// Reject overload rather than allowing unbounded memory growth.
 			return
 		}
 	}
@@ -142,13 +252,13 @@ func (c *client) writePump() {
 	}()
 	for {
 		select {
-		case message, ok := <-c.send:
+		case payload, ok := <-c.send:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
 				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
-			if err := c.conn.WriteMessage(websocket.TextMessage, message); err != nil {
+			if err := c.conn.WriteMessage(websocket.TextMessage, payload); err != nil {
 				return
 			}
 		case <-ticker.C:
@@ -166,13 +276,25 @@ func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
 		log.Printf("websocket upgrade failed: %v", err)
 		return
 	}
-	c := &client{hub: h, conn: conn, send: make(chan []byte, sendBufferSize)}
-	h.register <- c
+	c := &client{
+		hub: h, conn: conn, send: make(chan []byte, sendBufferSize),
+		id: h.nextID.Add(1), name: cleanName(r.URL.Query().Get("name")),
+	}
+	select {
+	case h.register <- c:
+	case <-r.Context().Done():
+		_ = conn.Close()
+		return
+	}
 	go c.writePump()
 	c.readPump()
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"service":"websocket-chat","status":"ok"}`))
@@ -188,10 +310,8 @@ func newServer(h *hub) *http.Server {
 		addr = "8080"
 	}
 	return &http.Server{
-		Addr:              ":" + addr,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		Addr: ":" + addr, Handler: mux,
+		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 }
 
@@ -206,7 +326,8 @@ func main() {
 	go func() {
 		log.Printf("WebSocket chat listening on %s", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server failed: %v", err)
+			log.Printf("server failed: %v", err)
+			stop()
 		}
 	}()
 
@@ -214,6 +335,6 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Printf("graceful shutdown failed: %v", err)
+		log.Printf("graceful shutdown failed: %v", fmt.Errorf("HTTP shutdown: %w", err))
 	}
 }
