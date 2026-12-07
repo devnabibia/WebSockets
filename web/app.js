@@ -29,7 +29,7 @@
     });
     socket.addEventListener("message", (event) => {
       if (typeof event.data !== "string") return;
-      appendMessage(event.data, false);
+      appendMessage(event.data);
     });
     socket.addEventListener("close", () => {
       setStatus("offline", "Reconnecting…");
@@ -42,10 +42,10 @@
     socket.addEventListener("error", () => setStatus("offline", "Connection issue"));
   }
 
-  function appendMessage(value, mine) {
+  function appendMessage(value) {
     emptyState?.remove();
     const item = document.createElement("article");
-    item.className = "message" + (mine ? " mine" : "");
+    item.className = "message";
     const content = document.createElement("div");
     content.textContent = value;
     const time = document.createElement("time");
@@ -61,7 +61,8 @@
     const value = input.value.trim();
     if (!value || !socket || socket.readyState !== WebSocket.OPEN) return;
     socket.send(value);
-    appendMessage(value, true);
+    // The server broadcasts the message back to every connected client,
+    // including this sender. Render it only when that broadcast arrives.
     input.value = "";
     input.focus();
   });
