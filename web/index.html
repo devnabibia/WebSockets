@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101827">
+  <meta name="description" content="A lightweight real-time community chat room powered by Go and WebSockets.">
   <title>Realtime Chat · WebSockets</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -11,12 +12,37 @@
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="/" aria-label="Realtime Chat home"><span class="brand-mark">W</span><span>Realtime<span class="muted">Chat</span></span></a>
-      <span class="connection"><i id="statusDot" class="dot"></i><span id="statusText">Connecting…</span></span>
+      <span class="connection"><i id="statusDot" class="dot"></i><span id="statusText">Not connected</span></span>
     </header>
-    <section class="panel" aria-labelledby="heading">
+
+    <section id="joinPanel" class="panel join-panel" aria-labelledby="joinHeading">
       <div class="panel-heading">
-        <div><p class="eyebrow">LIVE ROOM</p><h1 id="heading">A simple space to connect.</h1><p class="subheading">Messages are delivered in real time to everyone connected.</p></div>
-        <div class="live-pill"><span></span> REALTIME</div>
+        <div>
+          <p class="eyebrow">COMMUNITY ROOM</p>
+          <h1 id="joinHeading">Join the conversation.</h1>
+          <p class="subheading">Choose a display name and connect with everyone in the room.</p>
+        </div>
+        <div class="live-pill"><span></span> LIVE ROOM</div>
+      </div>
+      <form id="joinForm" class="join-form">
+        <label for="nameInput">Your display name</label>
+        <input id="nameInput" name="name" maxlength="24" autocomplete="nickname" placeholder="e.g. Dennis" required>
+        <button type="submit">Join chat <span aria-hidden="true">↗</span></button>
+        <p class="hint">Your name is visible to everyone in this public room.</p>
+      </form>
+    </section>
+
+    <section id="chatPanel" class="panel" aria-labelledby="heading" hidden>
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">LIVE COMMUNITY ROOM</p>
+          <h1 id="heading">A space to connect.</h1>
+          <p class="subheading"><span id="onlineCount">0</span> people online · Recent messages are shown to new arrivals.</p>
+        </div>
+        <div class="room-actions">
+          <div class="live-pill"><span></span> REALTIME</div>
+          <button id="changeNameButton" class="text-button" type="button">Change name</button>
+        </div>
       </div>
       <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions">
         <div class="empty" id="emptyState"><div class="empty-icon">↗</div><strong>No messages yet</strong><span>Send the first message to start the conversation.</span></div>
@@ -26,9 +52,9 @@
         <input id="messageInput" maxlength="4096" autocomplete="off" placeholder="Write a message…" required>
         <button id="sendButton" type="submit" disabled>Send <span aria-hidden="true">↗</span></button>
       </form>
-      <p class="hint">Press Enter to send · Keep it kind and respectful</p>
+      <p class="hint">Press Enter to send · Be respectful · Messages are kept in memory temporarily</p>
     </section>
-    <footer>Built with Go, Gorilla WebSocket and a lightweight web client.</footer>
+    <footer>Built with Go and Gorilla WebSocket · <a href="https://github.com/devnabibia/WebSockets" target="_blank" rel="noreferrer">View source on GitHub</a></footer>
   </main>
   <script src="/app.js" defer></script>
 </body>
