@@ -1,2 +1,4 @@
-// Package main's connection reader and writer goroutines now live in main.go.
-// This file is retained as a pointer for the original learning exercise.
+package main
+
+// Legacy implementation consolidated into main.go.
+// This file remains to preserve the original learning-topic filename.
