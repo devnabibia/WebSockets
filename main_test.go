@@ -17,6 +17,15 @@ func TestHealthHandler(t *testing.T) {
 	}
 }
 
+func TestHealthHandlerRejectsOtherMethods(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest("POST", "/health", nil)
+	healthHandler(recorder, request)
+	if recorder.Code != 405 {
+		t.Fatalf("expected status 405, got %d", recorder.Code)
+	}
+}
+
 func TestAllowedOrigin(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -38,5 +47,22 @@ func TestAllowedOrigin(t *testing.T) {
 				t.Fatalf("allowedOrigin() = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestCleanName(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"  Dennis   Nangendo  ", "Dennis Nangendo"},
+		{"", "Guest"},
+		{"   ", "Guest"},
+		{"A name longer than twenty four characters", "A name longer than twent"},
+	}
+	for _, test := range tests {
+		if got := cleanName(test.input); got != test.want {
+			t.Errorf("cleanName(%q) = %q, want %q", test.input, got, test.want)
+		}
 	}
 }
