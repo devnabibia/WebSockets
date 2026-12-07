@@ -20,13 +20,13 @@ import (
 
 const (
 	writeWait            = 10 * time.Second
-	pongWait              = 60 * time.Second
-	pingPeriod            = (pongWait * 9) / 10
-	maxMessageSize        = 4 * 1024
-	sendBufferSize        = 64
-	maxHistory            = 50
-	maxMessagesPerWindow  = 8
-	messageWindow         = 5 * time.Second
+	pongWait             = 60 * time.Second
+	pingPeriod           = (pongWait * 9) / 10
+	maxMessageSize       = 4 * 1024
+	sendBufferSize       = 64
+	maxHistory           = 50
+	maxMessagesPerWindow = 8
+	messageWindow        = 5 * time.Second
 )
 
 type event struct {
